@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>福の神 経営アプリ</title>
+<style>
+:root{--bg:#f6f3ee;--card:#fff;--ink:#22201d;--muted:#7a736a;--line:#e5ded2;--accent:#b3392e;--accent2:#1f6f5b;--warn:#b3392e;--ok:#1f6f5b}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:var(--ink);font-size:15px}
+header{background:#22201d;color:#fff;padding:12px 14px;position:sticky;top:0;z-index:10}
+header h1{font-size:17px;margin:0 0 8px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+select,input,textarea,button{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+button{background:var(--accent);color:#fff;border:none;cursor:pointer;font-weight:600}
+button.sub{background:#fff;color:var(--ink);border:1px solid var(--line);font-weight:400}
+button.small{padding:4px 8px;font-size:13px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 14px 0}
+nav button{background:#fff;color:var(--ink);border:1px solid var(--line);white-space:nowrap;font-weight:400}
+nav button.on{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
+main{padding:12px 14px 60px;max-width:900px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.card h2{font-size:16px;margin:0 0 10px}.card h3{font-size:14px;margin:14px 0 6px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.big{font-size:22px;font-weight:700}.muted{color:var(--muted);font-size:13px}
+.warn{color:var(--warn);font-weight:700}.ok{color:var(--ok);font-weight:700}
+label.chk{display:flex;gap:10px;align-items:flex-start;padding:10px 6px;border-bottom:1px solid var(--line);cursor:pointer}
+label.chk input{width:22px;height:22px;flex:none;margin:0}
+label.chk.done span{text-decoration:line-through;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}
+.scroll{overflow-x:auto}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:10px}
+.form label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+#sync{font-size:12px;color:#d8d2c6}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent2)}
+td select{padding:4px}
+</style>
+</head>
+<body>
+<header>
+<h1>福の神 経営アプリ</h1>
+<div class="row">
+<select id="storeSel"></select>
+<input type="date" id="dateSel">
+<span id="sync"></span>
+</div>
+</header>
+<nav id="tabs"></nav>
+<main id="main"></main>
+<script>
+// ===== 設定：Apps Script WebアプリのURLをここに貼る（空ならこの端末内だけで保存） =====
+const API_URL = "https://script.google.com/macros/s/AKfycbyfYLe2o1kOts8IX7Pp_j2vCJfzF-Ctto_lJmzRTuL0R4gMEuB9JFs5OdiuhfTSoDq1-w/exec";
+const LS_KEY = "fukunokamiAppV1";
+
+const INITIAL = {
+ stores:[
+  {id:1,manager:"斉藤闘真",name:"あわら店",note:"直営",slug:"awara"},
+  {id:2,manager:"斉藤力",name:"松岡店",note:"直営",slug:"matsuoka"},
+  {id:3,manager:"諏訪進介",name:"学園店",note:"直営",slug:"gakuen"},
+  {id:4,manager:"",name:"越前店",note:"FC",slug:"echizen"}],
+ checkItems:[
+  [1,"open","券売機の釣銭・レシート用紙"],[2,"open","エアレジ確認（釣銭・レシート・通信）"],[3,"open","スープ量・味見"],
+  [4,"open","タレ・油・背脂の残量"],[5,"open","麺・チャーシュー・メンマ・味玉・ネギ・もやしの仕込み量"],[6,"open","味噌ダレ残量"],
+  [7,"open","トイレ・客席・入口の清掃"],[8,"open","POP・営業時間表示"],[9,"open","10:50ミーティング"],
+  [10,"close","売上日報の送信"],[11,"close","翌日の仕込み量と発注メモ"],[12,"close","冷蔵庫・冷凍庫の温度確認"],
+  [13,"close","食材保管のラベル・日付"],[14,"close","ガス・水道・電気・戸締まり"],[15,"close","翌日のシフト確認"],
+  [16,"hygiene","手洗い・体調確認（全員）"],[17,"hygiene","トイレ清掃・消毒"],[18,"hygiene","害虫の痕跡チェック（厨房・倉庫）"],
+  [19,"hygiene","まな板・包丁の洗浄消毒"],[20,"hygiene","食材の期限・ラベル確認"],[21,"hygiene","ゴミ置き場の整理・清掃"]
+ ].map(a=>({id:a[0],kind:a[1],label:a[2]})),
+ checkRecords:[],tempRecords:[],inspections:[],staff:[],
+ skillItems:["麺上げ","スープ調整","タレ仕込み","チャーシュー仕込み","製麺","ホール接客","券売機案内","クレーム一次対応","発注","棚卸し","シフト作成","日報締め","新人教育","店長代行"].map((label,i)=>({id:i+1,label})),
+ skillRatings:[],dailyNumbers:[],applicants:[]
+};
+const KIND={open:"開店チェック",close:"閉店チェック",hygiene:"衛生チェック（HACCP）"};
+const INSP_ITEMS=[["ホール","挨拶・声かけ"],["ホール","客席・トイレの清掃"],["ホール","POP・メニュー表示"],["ホール","提供時間"],
+ ["キッチン","味・盛り付け"],["キッチン","仕込み量・在庫"],["キッチン","厨房の清掃・整理"],["キッチン","温度記録・ラベル"],
+ ["数字","売上・客数"],["数字","原価・発注"],["数字","人件費・シフト"]];
+let S=structuredClone(INITIAL), tab="dash", storeId=0, date=new Date().toLocaleDateString("sv-SE"), saveTimer=null;
+const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const yen=n=>"¥"+Number(n||0).toLocaleString(), pct=(a,b)=>b? (a/b*100).toFixed(1)+"%":"-";
+const store=id=>S.stores.find(s=>s.id===id), nextId=a=>a.reduce((m,x)=>Math.max(m,x.id||0),0)+1;
+const targetStores=()=>storeId?S.stores.filter(s=>s.id===storeId):S.stores;
+
+async function load(){
+ if(API_URL){
+  try{const r=await fetch(API_URL);const d=await r.json();if(d&&d.stores)S=d;$("sync").textContent="共有データ読込済み";}
+  catch(e){$("sync").textContent="読込失敗（通信を確認）";}
+ }else{
+  try{const d=JSON.parse(localStorage.getItem(LS_KEY));if(d&&d.stores)S=d;}catch(e){}
+  $("sync").textContent="この端末内に保存中";
+ }
+ render();
+}
+function save(){
+ if(API_URL){
+  $("sync").textContent="保存中…";clearTimeout(saveTimer);
+  saveTimer=setTimeout(async()=>{
+   try{await fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(S)});
+    $("sync").textContent="共有データ保存済み "+new Date().toLocaleTimeString("ja-JP",{hour:"2-digit",minute:"2-digit"});}
+   catch(e){$("sync").textContent="保存失敗（通信を確認）";}
+  },600);
+ }else{localStorage.setItem(LS_KEY,JSON.stringify(S));$("sync").textContent="この端末内に保存済み";}
+ render();
+}
+function checkDone(sid,itemId){return S.checkRecords.some(r=>r.storeId===sid&&r.date===date&&r.itemId===itemId&&r.done)}
+function tempWarn(r){const w=[];if(r.fridgeTemp!=null&&r.fridgeTemp>10)w.push("冷蔵 "+r.fridgeTemp+"℃（基準10℃以下）");
+ if(r.freezerTemp!=null&&r.freezerTemp>-15)w.push("冷凍 "+r.freezerTemp+"℃（基準-15℃以下）");return w}
+
+const TABS=[["dash","ダッシュボード"],["check","チェック"],["temp","温度記録"],["insp","臨店"],["skill","スタッフ・スキル"],["daily","日々の数字"],["appl","応募者"]];
+function render(){
+ $("storeSel").innerHTML='<option value="0">全店舗</option>'+S.stores.map(s=>`<option value="${s.id}"${s.id===storeId?" selected":""}>${esc(s.name)}</option>`).join("");
+ $("dateSel").value=date;
+ $("tabs").innerHTML=TABS.map(t=>`<button class="${tab===t[0]?"on":""}" onclick="tab='${t[0]}';render()">${t[1]}</button>`).join("");
+ ({dash:vDash,check:vCheck,temp:vTemp,insp:vInsp,skill:vSkill,daily:vDaily,appl:vAppl})[tab]();
+}
+$("storeSel").onchange=e=>{storeId=+e.target.value;render()};
+$("dateSel").onchange=e=>{date=e.target.value;render()};
+
+function vDash(){
+ $("main").innerHTML=targetStores().map(st=>{
+  const items=S.checkItems.filter(i=>!i.hidden),done=items.filter(i=>checkDone(st.id,i.id)).length;
+  const temps=S.tempRecords.filter(r=>r.storeId===st.id).sort((a,b)=>b.date.localeCompare(a.date));
+  const t=temps[0],warn=t?tempWarn(t):[];
+  const dn=S.dailyNumbers.filter(r=>r.storeId===st.id).sort((a,b)=>b.date.localeCompare(a.date))[0];
+  const sales=dn?dn.lunchSales+dn.dinnerSales:0;
+  const insp=S.inspections.filter(r=>r.storeId===st.id).sort((a,b)=>b.date.localeCompare(a.date))[0];
+  return `<div class="card"><h2>${esc(st.name)} <span class="muted">${esc(st.note)}／店長 ${esc(st.manager||"未設定")}</span></h2>
+  <div class="grid">
+   <div>本日のチェック<div class="big">${done}/${items.length}</div><div class="bar"><i style="width:${items.length?done/items.length*100:0}%"></i></div></div>
+   <div>直近の温度<div class="big">${t?esc(t.fridgeTemp??"-")+"℃ / "+esc(t.freezerTemp??"-")+"℃":"未記録"}</div>
+    <div class="${warn.length?"warn":"muted"}">${t?esc(t.date)+" "+esc(t.timing)+(warn.length?" ⚠ "+esc(warn.join("、")):""):""}</div></div>
+   <div>直近の売上<div class="big">${dn?yen(sales):"未入力"}</div><div class="muted">${dn?esc(dn.date)+" FL "+pct(dn.purchases+dn.laborCost,sales):""}</div></div>
+   <div>スタッフ<div class="big">${S.staff.filter(x=>x.storeId===st.id).length}名</div>
+    <div class="muted">直近の臨店 ${insp?esc(insp.date)+" 平均"+inspAvg(insp):"未実施"}</div></div>
+  </div>
+  <div class="row" style="margin-top:10px"><input id="mgr${st.id}" value="${esc(st.manager)}" placeholder="店長名" style="flex:1">
+  <button class="sub small" onclick="store(${st.id}).manager=document.getElementById('mgr${st.id}').value;save()">店長名を保存</button></div></div>`;
+ }).join("")+`<div class="card"><h2>採用応募者</h2><div class="big">${S.applicants.filter(a=>a.status==="応募"||a.status==="面接").length}名</div>
+ <div class="muted">対応中（応募・面接）の人数</div></div>`;
+}
+function inspAvg(r){const sc=r.entries.filter(e=>e.score).map(e=>e.score);return sc.length?(sc.reduce((a,b)=>a+b,0)/sc.length).toFixed(1):"-"}
+
+function vCheck(){
+ if(!storeId){$("main").innerHTML='<div class="card">店舗を選んでください（上のプルダウン）。</div>';return}
+ $("main").innerHTML=Object.keys(KIND).map(k=>`<div class="card"><h2>${KIND[k]}（${esc(store(storeId).name)} ${date}）</h2>`+
+  S.checkItems.filter(i=>i.kind===k&&!i.hidden).map(i=>`<label class="chk ${checkDone(storeId,i.id)?"done":""}">
+   <input type="checkbox" ${checkDone(storeId,i.id)?"checked":""} onchange="toggleCheck(${i.id},this.checked)"><span>${esc(i.label)}</span></label>`).join("")+
+  `<div class="row" style="margin-top:10px"><input id="new_${k}" placeholder="項目を追加" style="flex:1">
+   <button class="sub" onclick="addCheckItem('${k}')">追加</button></div></div>`).join("")+
+  `<div class="card"><h2>項目の整理</h2>${S.checkItems.map(i=>`<div class="row" style="border-bottom:1px solid var(--line);padding:6px 0">
+   <span style="flex:1" class="${i.hidden?"muted":""}">${esc(KIND[i.kind])}：${esc(i.label)}${i.hidden?"（非表示）":""}</span>
+   <button class="sub small" onclick="renameCheck(${i.id})">名前変更</button>
+   <button class="sub small" onclick="S.checkItems.find(x=>x.id===${i.id}).hidden=!S.checkItems.find(x=>x.id===${i.id}).hidden;save()">${i.hidden?"表示":"非表示"}</button></div>`).join("")}</div>`;
+}
+function toggleCheck(itemId,done){
+ let r=S.checkRecords.find(r=>r.storeId===storeId&&r.date===date&&r.itemId===itemId);
+ if(!r){r={id:nextId(S.checkRecords),storeId,date,itemId,done};S.checkRecords.push(r)}else r.done=done;
+ save();
+}
+function addCheckItem(kind){const v=$("new_"+kind).value.trim();if(!v)return;
+ S.checkItems.push({id:nextId(S.checkItems),kind,label:v});save()}
+function renameCheck(id){const i=S.checkItems.find(x=>x.id===id),v=prompt("項目名",i.label);if(v){i.label=v;save()}}
+
+function vTemp(){
+ const rows=S.tempRecords.filter(r=>!storeId||r.storeId===storeId).sort((a,b)=>(b.date+b.id).localeCompare(a.date+a.id)).slice(0,60);
+ $("main").innerHTML=`<div class="card"><h2>HACCP温度記録</h2><div class="form">
+  <label>店舗<select id="t_store">${S.stores.map(s=>`<option value="${s.id}"${s.id===storeId?" selected":""}>${esc(s.name)}</option>`).join("")}</select></label>
+  <label>タイミング<select id="t_timing"><option>開店前</option><option>昼営業後</option><option>夜営業前</option><option>閉店時</option></select></label>
+  <label>冷蔵庫 ℃（基準10以下）<input id="t_fridge" type="number" step="0.1" inputmode="decimal"></label>
+  <label>冷凍庫 ℃（基準-15以下）<input id="t_freezer" type="number" step="0.1" inputmode="decimal"></label>
+  <label>メモ<input id="t_memo"></label></div>
+  <button onclick="addTemp()">記録する（${date}）</button></div>
+  <div class="card"><h2>履歴</h2><div class="scroll"><table><tr><th>日付</th><th>店舗</th><th>タイミング</th><th>冷蔵</th><th>冷凍</th><th>メモ</th><th></th></tr>
+  ${rows.map(r=>{const w=tempWarn(r);return `<tr><td>${esc(r.date)}</td><td>${esc(store(r.storeId)?.name||"")}</td><td>${esc(r.timing)}</td>
+   <td class="${r.fridgeTemp>10?"warn":""}">${esc(r.fridgeTemp??"-")}℃</td><td class="${r.freezerTemp>-15?"warn":""}">${esc(r.freezerTemp??"-")}℃</td>
+   <td>${esc(r.memo||"")}${w.length?'<div class="warn">⚠ 基準外</div>':""}</td>
+   <td><button class="sub small" onclick="S.tempRecords=S.tempRecords.filter(x=>x.id!==${r.id});save()">削除</button></td></tr>`}).join("")}
+  </table></div></div>`;
+}
+function addTemp(){const f=$("t_fridge").value,z=$("t_freezer").value;
+ if(f===""&&z===""){alert("温度を入れてください");return}
+ S.tempRecords.push({id:nextId(S.tempRecords),storeId:+$("t_store").value,date,timing:$("t_timing").value,
+  fridgeTemp:f===""?null:+f,freezerTemp:z===""?null:+z,memo:$("t_memo").value});save()}
+
+function vInsp(){
+ const hist=S.inspections.filter(r=>!storeId||r.storeId===storeId).sort((a,b)=>b.date.localeCompare(a.date));
+ $("main").innerHTML=`<div class="card"><h2>臨店チェック</h2><div class="form">
+  <label>店舗<select id="i_store">${S.stores.map(s=>`<option value="${s.id}"${s.id===storeId?" selected":""}>${esc(s.name)}</option>`).join("")}</select></label>
+  <label>チェック者<input id="i_who"></label><label>全体メモ<input id="i_memo"></label></div>
+  <div class="scroll"><table><tr><th>区分</th><th>項目</th><th>判定</th><th>点数(1-5)</th><th>メモ</th></tr>
+  ${INSP_ITEMS.map((it,n)=>`<tr><td>${it[0]}</td><td>${it[1]}</td>
+   <td><select id="i_r${n}"><option value="ok">OK</option><option value="ng">NG</option><option value="na">対象外</option></select></td>
+   <td><select id="i_s${n}"><option value="">-</option>${[5,4,3,2,1].map(v=>`<option>${v}</option>`).join("")}</select></td>
+   <td><input id="i_m${n}"></td></tr>`).join("")}</table></div>
+  <button style="margin-top:10px" onclick="addInsp()">保存する（${date}）</button></div>
+  <div class="card"><h2>履歴</h2>${hist.map(r=>`<div style="border-bottom:1px solid var(--line);padding:8px 0">
+   <b>${esc(r.date)} ${esc(store(r.storeId)?.name||"")}</b> 平均${inspAvg(r)}点
+   <span class="muted">${esc(r.inspector||"")} ${esc(r.memo||"")}</span>
+   <button class="sub small" onclick="S.inspections=S.inspections.filter(x=>x.id!==${r.id});save()">削除</button>
+   <div class="muted">${r.entries.map(e=>`${esc(e.category)}・${esc(e.label)}：${e.result==="ok"?"OK":e.result==="ng"?"NG":"対象外"}${e.score?" "+e.score+"点":""}${e.memo?"（"+esc(e.memo)+"）":""}`).join("／")}</div></div>`).join("")||'<div class="muted">まだありません</div>'}</div>`;
+}
+function addInsp(){
+ S.inspections.push({id:nextId(S.inspections),storeId:+$("i_store").value,date,inspector:$("i_who").value,memo:$("i_memo").value,
+  entries:INSP_ITEMS.map((it,n)=>({category:it[0],label:it[1],result:$("i_r"+n).value,
+   score:$("i_s"+n).value?+$("i_s"+n).value:null,memo:$("i_m"+n).value}))});save()}
+
+function rating(staffId,skillId){const r=S.skillRatings.find(r=>r.staffId===staffId&&r.skillId===skillId);return r?r.level:0}
+function vSkill(){
+ const staff=S.staff.filter(x=>!storeId||x.storeId===storeId);
+ const skills=S.skillItems.filter(i=>!i.hidden);
+ $("main").innerHTML=`<div class="card"><h2>スタッフ登録</h2><div class="form">
+  <label>店舗<select id="s_store">${S.stores.map(s=>`<option value="${s.id}"${s.id===storeId?" selected":""}>${esc(s.name)}</option>`).join("")}</select></label>
+  <label>名前<input id="s_name"></label><label>役割<input id="s_role" placeholder="店長／社員／バイト"></label><label>メモ<input id="s_memo"></label></div>
+  <button onclick="addStaff()">登録する</button></div>
+  <div class="card"><h2>スキル表（0=未習得〜4=教えられる）</h2><div class="scroll"><table>
+  <tr><th>名前</th>${skills.map(i=>`<th>${esc(i.label)}</th>`).join("")}<th></th></tr>
+  ${staff.map(p=>`<tr><td><b>${esc(p.name)}</b><div class="muted">${esc(store(p.storeId)?.name||"")} ${esc(p.role||"")}</div></td>
+   ${skills.map(i=>`<td><select onchange="setRating(${p.id},${i.id},+this.value)">${[0,1,2,3,4].map(v=>`<option${v===rating(p.id,i.id)?" selected":""}>${v}</option>`).join("")}</select></td>`).join("")}
+   <td><button class="sub small" onclick="editStaff(${p.id})">編集</button>
+   <button class="sub small" onclick="if(confirm('名簿から外しますか')){S.staff=S.staff.filter(x=>x.id!==${p.id});S.skillRatings=S.skillRatings.filter(x=>x.staffId!==${p.id});save()}">削除</button></td></tr>`).join("")}
+  </table></div>${staff.length?"":'<div class="muted">スタッフ未登録です</div>'}
+  <div class="row" style="margin-top:10px"><input id="new_skill" placeholder="スキル項目を追加" style="flex:1">
+  <button class="sub" onclick="addSkill()">追加</button></div>
+  <h3>スキル項目の整理</h3>${S.skillItems.map(i=>`<div class="row" style="border-bottom:1px solid var(--line);padding:6px 0">
+   <span style="flex:1" class="${i.hidden?"muted":""}">${esc(i.label)}${i.hidden?"（非表示）":""}</span>
+   <button class="sub small" onclick="S.skillItems.find(x=>x.id===${i.id}).hidden=!S.skillItems.find(x=>x.id===${i.id}).hidden;save()">${i.hidden?"表示":"非表示"}</button></div>`).join("")}</div>`;
+}
+function addStaff(){const n=$("s_name").value.trim();if(!n){alert("名前を入れてください");return}
+ S.staff.push({id:nextId(S.staff),storeId:+$("s_store").value,name:n,role:$("s_role").value,memo:$("s_memo").value});save()}
+function editStaff(id){const p=S.staff.find(x=>x.id===id);
+ const n=prompt("名前",p.name);if(n===null)return;p.name=n;
+ const r=prompt("役割",p.role||"");if(r!==null)p.role=r;
+ const m=prompt("メモ",p.memo||"");if(m!==null)p.memo=m;save()}
+function setRating(staffId,skillId,level){let r=S.skillRatings.find(r=>r.staffId===staffId&&r.skillId===skillId);
+ if(!r){r={id:nextId(S.skillRatings),staffId,skillId,level};S.skillRatings.push(r)}else r.level=level;save()}
+function addSkill(){const v=$("new_skill").value.trim();if(!v)return;
+ S.skillItems.push({id:nextId(S.skillItems),label:v});save()}
+
+function vDaily(){
+ const rows=S.dailyNumbers.filter(r=>!storeId||r.storeId===storeId).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,62);
+ const cur=S.dailyNumbers.find(r=>r.storeId===(storeId||2)&&r.date===date)||{};
+ $("main").innerHTML=`<div class="card"><h2>日々の数字（${date}）</h2><div class="form">
+  <label>店舗<select id="d_store">${S.stores.map(s=>`<option value="${s.id}"${s.id===(storeId||2)?" selected":""}>${esc(s.name)}</option>`).join("")}</select></label>
+  <label>昼売上<input id="d_lunch" type="number" inputmode="numeric" value="${cur.lunchSales??""}"></label>
+  <label>夜売上<input id="d_dinner" type="number" inputmode="numeric" value="${cur.dinnerSales??""}"></label>
+  <label>客数<input id="d_cust" type="number" inputmode="numeric" value="${cur.customers??""}"></label>
+  <label>仕入れ<input id="d_pur" type="number" inputmode="numeric" value="${cur.purchases??""}"></label>
+  <label>人件費<input id="d_lab" type="number" inputmode="numeric" value="${cur.laborCost??""}"></label>
+  <label>メモ<input id="d_memo" value="${esc(cur.memo||"")}"></label></div>
+  <button onclick="saveDaily()">保存する</button>
+  <div class="muted" style="margin-top:8px">原価率・人件費率・FLは入力値からの簡易計算です。現行の理論原価率・人件費率レポートとは別物です。</div></div>
+  <div class="card"><h2>一覧</h2><div class="scroll"><table>
+  <tr><th>日付</th><th>店舗</th><th>売上</th><th>客数</th><th>客単価</th><th>原価率</th><th>人件費率</th><th>FL</th><th></th></tr>
+  ${rows.map(r=>{const s=r.lunchSales+r.dinnerSales;return `<tr><td>${esc(r.date)}</td><td>${esc(store(r.storeId)?.name||"")}</td>
+   <td>${yen(s)}</td><td>${r.customers}</td><td>${r.customers?yen(Math.round(s/r.customers)):"-"}</td>
+   <td>${pct(r.purchases,s)}</td><td>${pct(r.laborCost,s)}</td><td><b>${pct(r.purchases+r.laborCost,s)}</b></td>
+   <td><button class="sub small" onclick="S.dailyNumbers=S.dailyNumbers.filter(x=>x.id!==${r.id});save()">削除</button></td></tr>`}).join("")}
+  </table></div></div>`;
+}
+function saveDaily(){const sid=+$("d_store").value,num=id=>Math.max(0,Math.round(+$(id).value||0));
+ let r=S.dailyNumbers.find(r=>r.storeId===sid&&r.date===date);
+ const v={lunchSales:num("d_lunch"),dinnerSales:num("d_dinner"),customers:num("d_cust"),
+  purchases:num("d_pur"),laborCost:num("d_lab"),memo:$("d_memo").value};
+ if(!r){r={id:nextId(S.dailyNumbers),storeId:sid,date,...v};S.dailyNumbers.push(r)}else Object.assign(r,v);
+ save()}
+
+function vAppl(){
+ $("main").innerHTML=`<div class="card"><h2>採用応募者</h2><div class="form">
+  <label>名前<input id="a_name"></label>
+  <label>希望店舗<select id="a_store"><option value="">未定</option>${S.stores.map(s=>`<option>${esc(s.name)}</option>`).join("")}</select></label>
+  <label>連絡先<input id="a_contact"></label><label>応募日<input id="a_date" type="date" value="${date}"></label>
+  <label>メモ<input id="a_memo"></label></div>
+  <button onclick="addAppl()">登録する</button></div>
+  <div class="card"><h2>一覧</h2>${S.applicants.map(a=>`<div class="row" style="border-bottom:1px solid var(--line);padding:8px 0">
+   <span style="flex:1"><b>${esc(a.name)}</b> <span class="muted">${esc(a.desiredStore||"")} ${esc(a.appliedDate||"")} ${esc(a.contact||"")} ${esc(a.memo||"")}</span></span>
+   <select onchange="S.applicants.find(x=>x.id===${a.id}).status=this.value;save()">
+   ${["応募","面接","採用","不採用"].map(v=>`<option${v===a.status?" selected":""}>${v}</option>`).join("")}</select>
+   <button class="sub small" onclick="editAppl(${a.id})">編集</button>
+   <button class="sub small" onclick="S.applicants=S.applicants.filter(x=>x.id!==${a.id});save()">削除</button></div>`).join("")||'<div class="muted">まだいません</div>'}</div>`;
+}
+function addAppl(){const n=$("a_name").value.trim();if(!n){alert("名前を入れてください");return}
+ S.applicants.push({id:nextId(S.applicants),name:n,desiredStore:$("a_store").value,contact:$("a_contact").value,
+  appliedDate:$("a_date").value,status:"応募",memo:$("a_memo").value});save()}
+function editAppl(id){const a=S.applicants.find(x=>x.id===id);
+ const c=prompt("連絡先",a.contact||"");if(c===null)return;a.contact=c;
+ const m=prompt("メモ",a.memo||"");if(m!==null)a.memo=m;save()}
+
+load();
+</script>
+</body>
+</html>
