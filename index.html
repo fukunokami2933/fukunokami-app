@@ -68,12 +68,14 @@ const INITIAL = {
  ].map(a=>({id:a[0],kind:a[1],label:a[2]})),
  checkRecords:[],tempRecords:[],inspections:[],staff:[],
  skillItems:["麺上げ","スープ調整","タレ仕込み","チャーシュー仕込み","製麺","ホール接客","券売機案内","クレーム一次対応","発注","棚卸し","シフト作成","日報締め","新人教育","店長代行"].map((label,i)=>({id:i+1,label})),
- skillRatings:[],dailyNumbers:[],applicants:[]
+ skillRatings:[],dailyNumbers:[],applicants:[],marketingDiagnoses:[]
 };
 const KIND={open:"開店チェック",close:"閉店チェック",hygiene:"衛生チェック（HACCP）"};
 const INSP_ITEMS=[["ホール","挨拶・声かけ"],["ホール","客席・トイレの清掃"],["ホール","POP・メニュー表示"],["ホール","提供時間"],
  ["キッチン","味・盛り付け"],["キッチン","仕込み量・在庫"],["キッチン","厨房の清掃・整理"],["キッチン","温度記録・ラベル"],
  ["数字","売上・客数"],["数字","原価・発注"],["数字","人件費・シフト"]];
+const MEO_ITEMS=["営業時間・定休日が正しい","住所・電話・駐車場案内が正しい","メニュー・価格が最新","写真が新しく、商品と店内が分かる","Google投稿を週3回できている","口コミにすべて返信している","口コミ依頼の導線がある（店内POP等）","カテゴリ・属性が合っている","限定商品の販売店・期間が分かる","ホームページ・SNSへのリンクが正しい"];
+const INSTA_ITEMS=["プロフィールに店舗・営業時間・定休日がある","プロフィール写真・ハイライトが整っている","投稿を週3回できている","リール／動画を月4本以上出している","ストーリーズを営業日に出している","商品名・価格・販売店が分かる投稿になっている","位置情報・ハッシュタグを付けている","コメント・DMに返信している","Googleマップ／ホームページへ誘導している","来店理由になる限定・新商品を告知している"];
 let S=structuredClone(INITIAL), tab="dash", storeId=0, date=new Date().toLocaleDateString("sv-SE"), saveTimer=null;
 const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const yen=n=>"¥"+Number(n||0).toLocaleString(), pct=(a,b)=>b? (a/b*100).toFixed(1)+"%":"-";
@@ -88,6 +90,7 @@ async function load(){
   try{const d=JSON.parse(localStorage.getItem(LS_KEY));if(d&&d.stores)S=d;}catch(e){}
   $("sync").textContent="この端末内に保存中";
  }
+ S.marketingDiagnoses=S.marketingDiagnoses||[];
  render();
 }
 function save(){
@@ -105,12 +108,12 @@ function checkDone(sid,itemId){return S.checkRecords.some(r=>r.storeId===sid&&r.
 function tempWarn(r){const w=[];if(r.fridgeTemp!=null&&r.fridgeTemp>10)w.push("冷蔵 "+r.fridgeTemp+"℃（基準10℃以下）");
  if(r.freezerTemp!=null&&r.freezerTemp>-15)w.push("冷凍 "+r.freezerTemp+"℃（基準-15℃以下）");return w}
 
-const TABS=[["dash","ダッシュボード"],["check","チェック"],["temp","温度記録"],["insp","臨店"],["skill","スタッフ・スキル"],["daily","日々の数字"],["appl","応募者"]];
+const TABS=[["dash","ダッシュボード"],["check","チェック"],["temp","温度記録"],["insp","臨店"],["skill","スタッフ・スキル"],["daily","日々の数字"],["appl","応募者"],["marketing","集客診断"]];
 function render(){
  $("storeSel").innerHTML='<option value="0">全店舗</option>'+S.stores.map(s=>`<option value="${s.id}"${s.id===storeId?" selected":""}>${esc(s.name)}</option>`).join("");
  $("dateSel").value=date;
  $("tabs").innerHTML=TABS.map(t=>`<button class="${tab===t[0]?"on":""}" onclick="tab='${t[0]}';render()">${t[1]}</button>`).join("");
- ({dash:vDash,check:vCheck,temp:vTemp,insp:vInsp,skill:vSkill,daily:vDaily,appl:vAppl})[tab]();
+ ({dash:vDash,check:vCheck,temp:vTemp,insp:vInsp,skill:vSkill,daily:vDaily,appl:vAppl,marketing:vMarketing})[tab]();
 }
 $("storeSel").onchange=e=>{storeId=+e.target.value;render()};
 $("dateSel").onchange=e=>{date=e.target.value;render()};
@@ -123,6 +126,7 @@ function vDash(){
   const dn=S.dailyNumbers.filter(r=>r.storeId===st.id).sort((a,b)=>b.date.localeCompare(a.date))[0];
   const sales=dn?dn.lunchSales+dn.dinnerSales:0;
   const insp=S.inspections.filter(r=>r.storeId===st.id).sort((a,b)=>b.date.localeCompare(a.date))[0];
+  const md=(S.marketingDiagnoses||[]).filter(r=>r.storeId===st.id).sort((a,b)=>b.date.localeCompare(a.date))[0];
   return `<div class="card"><h2>${esc(st.name)} <span class="muted">${esc(st.note)}／店長 ${esc(st.manager||"未設定")}</span></h2>
   <div class="grid">
    <div>本日のチェック<div class="big">${done}/${items.length}</div><div class="bar"><i style="width:${items.length?done/items.length*100:0}%"></i></div></div>
@@ -131,6 +135,8 @@ function vDash(){
    <div>直近の売上<div class="big">${dn?yen(sales):"未入力"}</div><div class="muted">${dn?esc(dn.date)+" FL "+pct(dn.purchases+dn.laborCost,sales):""}</div></div>
    <div>スタッフ<div class="big">${S.staff.filter(x=>x.storeId===st.id).length}名</div>
     <div class="muted">直近の臨店 ${insp?esc(insp.date)+" 平均"+inspAvg(insp):"未実施"}</div></div>
+   <div>集客診断<div class="big">${md?"MEO "+md.meoScore+"点／インスタ "+md.instaScore+"点":"未診断"}</div>
+    <div class="muted">${md?esc(md.date)+" 口コミ "+esc(md.reviewCount??"-")+"件・未返信 "+esc(md.unanswered??"-")+"件":"集客診断タブから記録"}</div></div>
   </div>
   <div class="row" style="margin-top:10px"><input id="mgr${st.id}" value="${esc(st.manager)}" placeholder="店長名" style="flex:1">
   <button class="sub small" onclick="store(${st.id}).manager=document.getElementById('mgr${st.id}').value;save()">店長名を保存</button></div></div>`;
@@ -283,6 +289,58 @@ function addAppl(){const n=$("a_name").value.trim();if(!n){alert("名前を入�
 function editAppl(id){const a=S.applicants.find(x=>x.id===id);
  const c=prompt("連絡先",a.contact||"");if(c===null)return;a.contact=c;
  const m=prompt("メモ",a.memo||"");if(m!==null)a.memo=m;save()}
+
+
+function diagScore(prefix,count){let n=0;for(let i=0;i<count;i++)if(document.getElementById(prefix+i)?.checked)n++;return n*10}
+function diagChecks(prefix,items){return items.map((label,i)=>`<label class="chk"><input type="checkbox" id="${prefix}${i}"><span>${esc(label)}（10点）</span></label>`).join("")}
+function vMarketing(){
+ S.marketingDiagnoses=S.marketingDiagnoses||[];
+ const latest=targetStores().map(st=>{
+  const r=S.marketingDiagnoses.filter(x=>x.storeId===st.id).sort((a,b)=>b.date.localeCompare(a.date))[0];
+  return `<div class="card"><h2>${esc(st.name)} 最新診断</h2>${r?`<div class="grid">
+   <div>MEO<div class="big">${r.meoScore}点</div><div class="bar"><i style="width:${r.meoScore}%"></i></div></div>
+   <div>インスタ<div class="big">${r.instaScore}点</div><div class="bar"><i style="width:${r.instaScore}%"></i></div></div>
+   <div>Google口コミ<div class="big">★${esc(r.googleRating??"-")}／${esc(r.reviewCount??"-")}件</div><div class="muted">未返信 ${esc(r.unanswered??"-")}件・投稿 ${esc(r.googlePosts??"-")}回／月</div></div>
+   <div>Instagram<div class="big">${esc(r.instaFollowers??"-")}人</div><div class="muted">投稿 ${esc(r.instaPosts??"-")}回／月</div></div></div>
+   <div class="muted" style="margin-top:8px">${esc(r.date)} ${esc(r.memo||"")}${r.nextAction?"／次にやること："+esc(r.nextAction):""}${r.due?"（期限 "+esc(r.due)+"）":""}</div>`
+  :'<div class="muted">まだ診断がありません。下のフォームで最初の診断を記録してください。</div>'}</div>`;
+ }).join("");
+ const hist=S.marketingDiagnoses.filter(r=>!storeId||r.storeId===storeId).sort((a,b)=>b.date.localeCompare(a.date));
+ $("main").innerHTML=latest+`<div class="card"><h2>診断を記録する（${date}）</h2>
+  <div class="muted" style="margin-bottom:10px">MEO・インスタとも10項目×10点＝100点満点。できている項目にチェックしてください。点数は自動計算されます。月1回、本部で確認して記録する想定です。</div>
+  <div class="form">
+  <label>店舗<select id="m_store">${S.stores.map(s=>`<option value="${s.id}"${s.id===(storeId||2)?" selected":""}>${esc(s.name)}</option>`).join("")}</select></label>
+  <label>Google評価（★）<input id="m_rating" type="number" step="0.1" min="0" max="5" inputmode="decimal"></label>
+  <label>口コミ件数<input id="m_reviews" type="number" inputmode="numeric"></label>
+  <label>口コミ未返信<input id="m_unanswered" type="number" inputmode="numeric"></label>
+  <label>Google投稿回数／月<input id="m_gposts" type="number" inputmode="numeric"></label>
+  <label>Instagramフォロワー<input id="m_followers" type="number" inputmode="numeric"></label>
+  <label>Instagram投稿回数／月<input id="m_iposts" type="number" inputmode="numeric"></label>
+  <label>次にやること<input id="m_next" placeholder="例：口コミ依頼POPを置く"></label>
+  <label>期限<input id="m_due" type="date"></label>
+  <label>メモ<input id="m_memo"></label></div>
+  <h3>MEO診断（Googleマップ）</h3>${diagChecks("meo_",MEO_ITEMS)}
+  <h3>インスタ診断</h3>${diagChecks("insta_",INSTA_ITEMS)}
+  <button style="margin-top:12px" onclick="addMarketing()">診断を保存する</button></div>
+  <div class="card"><h2>診断履歴</h2>${hist.map(r=>`<div style="border-bottom:1px solid var(--line);padding:8px 0">
+   <b>${esc(r.date)} ${esc(store(r.storeId)?.name||"")}</b> MEO ${r.meoScore}点／インスタ ${r.instaScore}点
+   <span class="muted">★${esc(r.googleRating??"-")} 口コミ${esc(r.reviewCount??"-")}件 未返信${esc(r.unanswered??"-")}件 フォロワー${esc(r.instaFollowers??"-")}人</span>
+   <button class="sub small" onclick="S.marketingDiagnoses=S.marketingDiagnoses.filter(x=>x.id!==${r.id});save()">削除</button>
+   <div class="muted">未達成（MEO）：${esc((r.meoMissing||[]).join("／")||"なし")}</div>
+   <div class="muted">未達成（インスタ）：${esc((r.instaMissing||[]).join("／")||"なし")}</div>
+   <div class="muted">${esc(r.memo||"")}${r.nextAction?"／次："+esc(r.nextAction):""}${r.due?"（期限 "+esc(r.due)+"）":""}</div></div>`).join("")||'<div class="muted">まだありません</div>'}</div>`;
+}
+function addMarketing(){
+ const num=id=>{const v=document.getElementById(id).value;return v===""?null:+v};
+ const missing=(prefix,items)=>items.filter((_,i)=>!document.getElementById(prefix+i).checked);
+ S.marketingDiagnoses.push({id:nextId(S.marketingDiagnoses),storeId:+$("m_store").value,date,
+  googleRating:num("m_rating"),reviewCount:num("m_reviews"),unanswered:num("m_unanswered"),
+  googlePosts:num("m_gposts"),instaFollowers:num("m_followers"),instaPosts:num("m_iposts"),
+  meoScore:diagScore("meo_",MEO_ITEMS.length),instaScore:diagScore("insta_",INSTA_ITEMS.length),
+  meoMissing:missing("meo_",MEO_ITEMS),instaMissing:missing("insta_",INSTA_ITEMS),
+  nextAction:$("m_next").value,due:$("m_due").value,memo:$("m_memo").value});
+ save();
+}
 
 load();
 </script>
